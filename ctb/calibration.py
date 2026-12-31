@@ -108,9 +108,10 @@ def _simplex(k: int) -> list[tuple[float, ...]]:
     return [w for w in itertools.product(grid, repeat=k) if sum(w) <= 1 + 1e-9]
 
 
-def fit(rows: list[tuple], sources: tuple[str, ...] = ("model",)) -> dict[str, Any]:
+def fit(rows: list[tuple], sources: tuple[str, ...] = ("model",), questions: int = 1) -> dict[str, Any]:
     """Grid-search source weights on the Brier score. Reports each source alone, the base rates alone
-    and the best blend. Rows may be (vec, base, y) for one source or (vecs, base, y) for several."""
+    and the best blend. Rows may be (vec, base, y) for one source or (vecs, base, y) for several.
+    `questions` is how many rows each window adds (2 for the bracket group): MIN_FIT counts windows, not rows."""
     n = len(rows)
     k = len(sources)
     if not n:
@@ -138,7 +139,7 @@ def fit(rows: list[tuple], sources: tuple[str, ...] = ("model",)) -> dict[str, A
     res["kairos_skill_vs_base"] = res[f"{sources[0]}_skill_vs_base"]
     res["best_weights"] = dict(zip(sources, best))
     res["best_w"] = best[0]
-    res["fitted"] = n >= MIN_FIT
+    res["fitted"] = n // questions >= MIN_FIT
     res["weights"] = res["best_weights"] if res["fitted"] else {sources[0]: PRIOR_W}
     res["w"] = res["weights"].get(sources[0], 0.0)
     return res
@@ -179,11 +180,11 @@ class Calibrator:
         report: dict[str, Any] = {}
         for group, qs in GROUPS.items():
             rows = [r for q in qs for r in rows_for(q, decs, sources)]
-            if len(sources) > 1 and len(rows) < MIN_FIT:  # not enough answers from every member yet
+            if len(sources) > 1 and len(rows) // len(qs) < MIN_FIT:  # not enough answers from every member yet
                 rows, srcs = [r for q in qs for r in rows_for(q, decs, ("model",))], ("model",)
             else:
                 srcs = sources
-            res = fit(rows, srcs)
+            res = fit(rows, srcs, questions=len(qs))
             res["independent_windows"] = res["n"] // len(qs)
             for q in qs:
                 report[q] = res

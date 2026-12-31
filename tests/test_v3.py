@@ -250,6 +250,31 @@ def test_bracket_weight_is_shared_by_long_and_short(tmp_path):
     assert w["long_bracket"] == w["short_bracket"]
 
 
+@pytest.mark.parametrize("sources", [("model",), ("model", "kairos")])
+def test_bracket_is_fitted_after_min_fit_windows_not_rows(tmp_path, sources):
+    from ctb.calibration import MIN_FIT, PRIOR_W, Calibrator
+    db = DB(tmp_path / "t.db")
+    base = {"long_bracket": {"target_first": 0.3, "stop_first": 0.3, "neither": 0.4},
+            "short_bracket": {"target_first": 0.3, "stop_first": 0.3, "neither": 0.4}}
+    parsed = {q: v for q, v in _parsed(0.6, 0.1, 0.1, 0.6).items() if q in base}
+
+    def add(i):
+        db.insert("decisions", {"ts": i * 3600, "symbol": "X", "horizon_min": 30, "qset_version": "perp-v2.0", "decision_tf": "1",
+                                "sl_bp": 50, "parsed_json": parsed,
+                                "decision_json": {"meta": {"base_rates": base}, "members": {"kairos": parsed}},
+                                "label_json": {"long": {"outcome": "target_first"}, "short": {"outcome": "stop_first"}}})
+    cal = Calibrator(db, tf_fn=lambda: "1", sources_fn=lambda: sources)
+    for i in range(MIN_FIT - 1):  # each window adds a long and a short row
+        add(i)
+    cal.refit()
+    assert cal.report["bracket"]["independent_windows"] == MIN_FIT - 1
+    assert cal.report["bracket"]["fitted"] is False and cal.weights["long_bracket"] == {"model": PRIOR_W}
+    add(MIN_FIT - 1)
+    cal.refit()
+    assert cal.report["bracket"]["independent_windows"] == MIN_FIT and cal.report["bracket"]["fitted"] is True
+    assert set(cal.weights["long_bracket"]) == set(sources)
+
+
 # ---------------------------------------------------------------- policy
 BASE = {"long_bracket": {"target_first": 0.25, "stop_first": 0.3, "neither": 0.45},
         "short_bracket": {"target_first": 0.25, "stop_first": 0.3, "neither": 0.45},
